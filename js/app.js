@@ -56,7 +56,11 @@ const ui = {
   fgColor: $("fgColor"),
   btnPreviewAnim: $("btnPreviewAnim"),
   btnTypingReel: $("btnTypingReel"),
-  btnRecordVideo: $("btnRecordVideo")
+  btnRecordVideo: $("btnRecordVideo"),
+  btnZoomOut: $("btnZoomOut"),
+  btnZoomIn: $("btnZoomIn"),
+  btnZoomFit: $("btnZoomFit"),
+  zoomVal: $("zoomVal")
 };
 
 let settings = { ...DEFAULT_SETTINGS };
@@ -70,6 +74,22 @@ let isBusyRecording = false;
 let activeObjectUrl = null;
 let pendingFrame = false;
 let cancelPreviewAnim = null;
+let zoomLevel = 1;
+let panX = 0;
+let panY = 0;
+
+function applyZoom(nextZoom) {
+  zoomLevel = Math.max(0.5, Math.min(4, Number(nextZoom.toFixed(2))));
+  if (zoomLevel <= 1) {
+    panX = 0;
+    panY = 0;
+  }
+  ui.zoomVal.textContent = zoomLevel === 1 ? "Fit" : `${Math.round(zoomLevel * 100)}%`;
+  ui.previewCanvas.style.transform = zoomLevel === 1 && panX === 0 && panY === 0
+    ? ""
+    : `translate(${panX}px, ${panY}px) scale(${zoomLevel})`;
+  ui.previewCanvas.style.cursor = zoomLevel > 1 ? "grab" : "default";
+}
 
 function setStatus(msg, timeoutMs = 4000) {
   if (!msg) {
@@ -494,7 +514,41 @@ ui.btnReset.addEventListener("click", () => {
 
 ui.btnSavePreset.addEventListener("click", () => {
   saveCustomPreset(settings);
-  renderPresets();
+  ui.btnZoomIn.addEventListener("click", () => applyZoom(zoomLevel + 0.25));
+ui.btnZoomOut.addEventListener("click", () => applyZoom(zoomLevel - 0.25));
+ui.btnZoomFit.addEventListener("click", () => applyZoom(1));
+
+ui.stageWrap.addEventListener("wheel", (e) => {
+  if (!currentSource) return;
+  e.preventDefault();
+  applyZoom(zoomLevel + (e.deltaY < 0 ? 0.2 : -0.2));
+}, { passive: false });
+
+let panning = false;
+let panStartX = 0;
+let panStartY = 0;
+ui.previewCanvas.addEventListener("mousedown", (e) => {
+  if (zoomLevel <= 1 || draggingSplit) return;
+  panning = true;
+  panStartX = e.clientX - panX;
+  panStartY = e.clientY - panY;
+  ui.previewCanvas.style.cursor = "grabbing";
+});
+window.addEventListener("mouseup", () => {
+  if (panning) {
+    panning = false;
+    ui.previewCanvas.style.cursor = zoomLevel > 1 ? "grab" : "default";
+  }
+});
+window.addEventListener("mousemove", (e) => {
+  if (!panning) return;
+  panX = e.clientX - panStartX;
+  panY = e.clientY - panStartY;
+  ui.previewCanvas.style.transform = `translate(${panX}px, ${panY}px) scale(${zoomLevel})`;
+});
+
+// Init
+renderPresets();
   syncControls();
   setStatus("Preset saved.");
 });
@@ -579,5 +633,39 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
+ui.btnZoomIn.addEventListener("click", () => applyZoom(zoomLevel + 0.25));
+ui.btnZoomOut.addEventListener("click", () => applyZoom(zoomLevel - 0.25));
+ui.btnZoomFit.addEventListener("click", () => applyZoom(1));
+
+ui.stageWrap.addEventListener("wheel", (e) => {
+  if (!currentSource) return;
+  e.preventDefault();
+  applyZoom(zoomLevel + (e.deltaY < 0 ? 0.2 : -0.2));
+}, { passive: false });
+
+let panning = false;
+let panStartX = 0;
+let panStartY = 0;
+ui.previewCanvas.addEventListener("mousedown", (e) => {
+  if (zoomLevel <= 1 || draggingSplit) return;
+  panning = true;
+  panStartX = e.clientX - panX;
+  panStartY = e.clientY - panY;
+  ui.previewCanvas.style.cursor = "grabbing";
+});
+window.addEventListener("mouseup", () => {
+  if (panning) {
+    panning = false;
+    ui.previewCanvas.style.cursor = zoomLevel > 1 ? "grab" : "default";
+  }
+});
+window.addEventListener("mousemove", (e) => {
+  if (!panning) return;
+  panX = e.clientX - panStartX;
+  panY = e.clientY - panStartY;
+  ui.previewCanvas.style.transform = `translate(${panX}px, ${panY}px) scale(${zoomLevel})`;
+});
+
+// Init
 renderPresets();
 syncControls();
