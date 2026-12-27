@@ -149,6 +149,14 @@
           </select>
         </label>
 
+        <label class="field">
+          <span>Image Fit</span>
+          <select id="fitMode">
+            <option value="contain">Full Pic (No Crop)</option>
+            <option value="cover">Fill Frame (Crop)</option>
+          </select>
+        </label>
+
         <div class="toggle-grid">
           <label class="toggle"><input type="checkbox" id="chkWindowFrame" checked /><span>Window Frame</span></label>
           <label class="toggle"><input type="checkbox" id="chkLineNumbers" /><span>Line Numbers</span></label>
@@ -178,9 +186,32 @@
       </div>
 
       <div class="panel-group">
-        <h3>Video Export</h3>
+        <h3>Animation &amp; Video</h3>
+        <div class="two-col">
+          <label class="field">
+            <span>Animation Style</span>
+            <select id="animStyle">
+              <option value="typing">Typing Reveal</option>
+              <option value="matrixRain">Matrix Rain</option>
+              <option value="decode">Code Decode</option>
+              <option value="wave">Radial Wave</option>
+              <option value="scanline">Scanline Sweep</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Duration</span>
+            <select id="animDuration">
+              <option value="3000">3s Fast</option>
+              <option value="4500" selected>4.5s Normal</option>
+              <option value="7000">7s Slow</option>
+            </select>
+          </label>
+        </div>
         <div class="export-stack">
-          <button id="btnTypingReel" class="btn btn-primary btn-full">▶ Typing-Reveal (.webm)</button>
+          <div class="two-col">
+            <button id="btnPreviewAnim" class="btn btn-secondary">▶ Preview</button>
+            <button id="btnTypingReel" class="btn btn-primary">Export Anim</button>
+          </div>
           <button id="btnRecordVideo" class="btn btn-secondary btn-full" disabled>● Motion Video (.webm)</button>
         </div>
         <p class="hint-text">Keys: <code>Space</code> Play/Pause · <code>S</code> Save PNG · <code>C</code> Copy Text</p>

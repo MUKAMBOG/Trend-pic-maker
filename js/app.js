@@ -1,6 +1,6 @@
 import { DEFAULT_SETTINGS, PRESETS, loadCustomPreset, saveCustomPreset } from "./presets.js";
 import { exportAsciiSvg, renderAsciiToCanvas } from "./asciiEngine.js";
-import { recordLiveMotionVideo, recordTypingRevealReel } from "./videoProcessor.js";
+import { previewAnimationOnCanvas, recordLiveMotionVideo, recordTypingRevealReel } from "./videoProcessor.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -44,12 +44,16 @@ const ui = {
   gammaSlider: $("gammaSlider"),
   gammaVal: $("gammaVal"),
   aspectRatio: $("aspectRatio"),
+  fitMode: $("fitMode"),
+  animStyle: $("animStyle"),
+  animDuration: $("animDuration"),
   chkWindowFrame: $("chkWindowFrame"),
   chkLineNumbers: $("chkLineNumbers"),
   frameTitle: $("frameTitle"),
   watermarkText: $("watermarkText"),
   bgColor: $("bgColor"),
   fgColor: $("fgColor"),
+  btnPreviewAnim: $("btnPreviewAnim"),
   btnTypingReel: $("btnTypingReel"),
   btnRecordVideo: $("btnRecordVideo")
 };
@@ -64,6 +68,7 @@ let videoAnimId = null;
 let isBusyRecording = false;
 let activeObjectUrl = null;
 let pendingFrame = false;
+let cancelPreviewAnim = null;
 
 function setStatus(msg, timeoutMs = 4000) {
   if (!msg) {
@@ -105,6 +110,9 @@ function syncControls() {
   ui.gammaVal.textContent = Number(settings.gamma).toFixed(2);
 
   ui.aspectRatio.value = settings.aspectRatio;
+  ui.fitMode.value = settings.fitMode;
+  ui.animStyle.value = settings.animStyle;
+  ui.animDuration.value = String(settings.animDuration);
   ui.chkWindowFrame.checked = settings.windowFrame;
   ui.chkLineNumbers.checked = settings.lineNumbers;
   ui.frameTitle.value = settings.frameTitle;
@@ -461,6 +469,9 @@ bind(ui.contrastSlider, "contrast", Number, () => { ui.contrastVal.textContent =
 bind(ui.brightnessSlider, "brightness", Number, () => { ui.brightnessVal.textContent = settings.brightness; });
 bind(ui.gammaSlider, "gamma", Number, () => { ui.gammaVal.textContent = Number(settings.gamma).toFixed(2); });
 bind(ui.aspectRatio, "aspectRatio");
+bind(ui.fitMode, "fitMode");
+bind(ui.animStyle, "animStyle");
+bind(ui.animDuration, "animDuration", Number);
 bind(ui.chkWindowFrame, "windowFrame");
 bind(ui.chkLineNumbers, "lineNumbers");
 bind(ui.frameTitle, "frameTitle");
@@ -488,6 +499,22 @@ ui.btnSavePreset.addEventListener("click", () => {
 ui.btnExportPng.addEventListener("click", exportPng);
 ui.btnExportSvg.addEventListener("click", exportSvg);
 ui.btnCopyTxt.addEventListener("click", copyAsciiText);
+
+ui.btnPreviewAnim.addEventListener("click", () => {
+  if (!currentSource || isBusyRecording) return setStatus("Load a photo or video first.");
+  if (cancelPreviewAnim) {
+    cancelPreviewAnim();
+    cancelPreviewAnim = null;
+    ui.btnPreviewAnim.textContent = "▶ Preview";
+    renderNow();
+    return;
+  }
+  ui.btnPreviewAnim.textContent = "■ Stop";
+  cancelPreviewAnim = previewAnimationOnCanvas(ui.previewCanvas, currentSource, settings, () => {
+    cancelPreviewAnim = null;
+    ui.btnPreviewAnim.textContent = "▶ Preview";
+  });
+});
 
 ui.btnTypingReel.addEventListener("click", async () => {
   if (!currentSource || isBusyRecording) return setStatus("Load a photo or video first.");

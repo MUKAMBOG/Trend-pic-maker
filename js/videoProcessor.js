@@ -20,6 +20,37 @@ function downloadBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
+export function previewAnimationOnCanvas(canvas, source, settings, onDone) {
+  const { width, height } = getTargetCanvasSize(source, settings.aspectRatio);
+  const m = getLayoutMetrics(width, height, settings, source);
+  const cachedGrid = computeAsciiGrid(source, settings, m.artW, m.artH);
+
+  const animDuration = Number(settings.animDuration) || 4500;
+  const animMs = Math.max(1500, animDuration - 800);
+  const start = performance.now();
+  let cancelled = false;
+
+  function step(now) {
+    if (cancelled) return;
+    const elapsed = now - start;
+    const progress = Math.min(1, elapsed / animMs);
+    renderAsciiToCanvas(canvas, source, settings, {
+      revealProgress: progress,
+      animStyle: settings.animStyle,
+      cachedGrid
+    });
+    if (elapsed < animDuration) {
+      requestAnimationFrame(step);
+    } else {
+      renderAsciiToCanvas(canvas, source, settings, { revealProgress: 1, cachedGrid });
+      if (onDone) onDone();
+    }
+  }
+
+  requestAnimationFrame(step);
+  return () => { cancelled = true; };
+}
+
 export function recordTypingRevealReel(canvas, source, settings, onStatus) {
   return new Promise((resolve, reject) => {
     if (!source) return reject(new Error("No media loaded."));
@@ -28,10 +59,11 @@ export function recordTypingRevealReel(canvas, source, settings, onStatus) {
     }
 
     const { width, height } = getTargetCanvasSize(source, settings.aspectRatio);
-    const m = getLayoutMetrics(width, height, settings);
+    const m = getLayoutMetrics(width, height, settings, source);
     const cachedGrid = computeAsciiGrid(source, settings, m.artW, m.artH);
+    const animStyle = settings.animStyle || "typing";
 
-    renderAsciiToCanvas(canvas, source, settings, { revealProgress: 0.01, cachedGrid });
+    renderAsciiToCanvas(canvas, source, settings, { revealProgress: 0.01, animStyle, cachedGrid });
 
     const stream = canvas.captureStream(30);
     const mimeType = pickMimeType();
@@ -45,30 +77,30 @@ export function recordTypingRevealReel(canvas, source, settings, onStatus) {
     };
 
     recorder.onstop = () => {
-      downloadBlob(new Blob(chunks, { type: mimeType || "video/webm" }), `trend-typing-reel-${Date.now()}.webm`);
-      onStatus("Typing-Reveal Reel exported (.webm)!");
+      downloadBlob(new Blob(chunks, { type: mimeType || "video/webm" }), `trend-${animStyle}-${Date.now()}.webm`);
+      onStatus("Animation exported (.webm)!");
       resolve();
     };
 
     recorder.onerror = (err) => reject(err);
 
-    const typeMs = 3600;
-    const totalMs = 4500;
+    const totalMs = Number(settings.animDuration) || 4500;
+    const animMs = Math.max(1500, totalMs - 800);
     const start = performance.now();
 
     recorder.start(100);
-    onStatus("Recording Typing-Reveal... (0%)");
+    onStatus("Recording animation... (0%)");
 
     function step(now) {
       const elapsed = now - start;
-      const progress = Math.min(1, elapsed / typeMs);
-      renderAsciiToCanvas(canvas, source, settings, { revealProgress: progress, cachedGrid });
-      onStatus(`Recording Typing-Reveal... (${Math.min(100, Math.round((elapsed / totalMs) * 100))}%)`);
+      const progress = Math.min(1, elapsed / animMs);
+      renderAsciiToCanvas(canvas, source, settings, { revealProgress: progress, animStyle, cachedGrid });
+      onStatus(`Recording animation... (${Math.min(100, Math.round((elapsed / totalMs) * 100))}%)`);
 
       if (elapsed < totalMs) {
         requestAnimationFrame(step);
       } else {
-        renderAsciiToCanvas(canvas, source, settings, { revealProgress: 1, cachedGrid });
+        renderAsciiToCanvas(canvas, source, settings, { revealProgress: 1, animStyle, cachedGrid });
         recorder.stop();
       }
     }

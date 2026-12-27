@@ -5,6 +5,8 @@ const sampleCtx = sampleCanvas.getContext("2d", { willReadFrequently: true });
 const glowCanvas = document.createElement("canvas");
 const glowCtx = glowCanvas.getContext("2d");
 
+const DECODE_CHARS = "@#$%&*+=?!01<>/\\[]{}";
+
 function getSourceDims(source) {
   if (!source) return { width: 1080, height: 1080 };
   if (source instanceof HTMLVideoElement) {
@@ -29,21 +31,76 @@ export function getTargetCanvasSize(source, aspectRatio) {
   };
 }
 
-function drawSourceCover(ctx, source, dx, dy, dw, dh) {
+function getDrawRect(source, destX, destY, destW, destH, fitMode) {
   const { width: sw, height: sh } = getSourceDims(source);
   const srcRatio = sw / sh;
-  const dstRatio = dw / dh;
-  let sx = 0, sy = 0, sWidth = sw, sHeight = sh;
+  const dstRatio = destW / destH;
 
-  if (srcRatio > dstRatio) {
-    sWidth = sh * dstRatio;
-    sx = (sw - sWidth) / 2;
-  } else if (srcRatio < dstRatio) {
-    sHeight = sw / dstRatio;
-    sy = (sh - sHeight) / 2;
+  if (fitMode === "cover") {
+    let sx = 0, sy = 0, sWidth = sw, sHeight = sh;
+    if (srcRatio > dstRatio) {
+      sWidth = sh * dstRatio;
+      sx = (sw - sWidth) / 2;
+    } else if (srcRatio < dstRatio) {
+      sHeight = sw / dstRatio;
+      sy = (sh - sHeight) / 2;
+    }
+    return { sx, sy, sWidth, sHeight, dx: destX, dy: destY, dw: destW, dh: destH };
   }
 
-  ctx.drawImage(source, sx, sy, sWidth, sHeight, dx, dy, dw, dh);
+  // contain: fit entire source inside dest without cropping
+  let dw = destW;
+  let dh = destH;
+  if (srcRatio > dstRatio) {
+    dh = destW / srcRatio;
+  } else {
+    dw = destH * srcRatio;
+  }
+  const dx = destX + (destW - dw) / 2;
+  const dy = destY + (destH - dh) / 2;
+  return { sx: 0, sy: 0, sWidth: sw, sHeight: sh, dx, dy, dw, dh };
+}
+
+function drawSourceFitted(ctx, source, destX, destY, destW, destH, fitMode) {
+  const r = getDrawRect(source, destX, destY, destW, destH, fitMode);
+  ctx.drawImage(source, r.sx, r.sy, r.sWidth, r.sHeight, r.dx, r.dy, r.dw, r.dh);
+}
+
+export function getLayoutMetrics(width, height, settings, source) {
+  const hasFrame = Boolean(settings.windowFrame);
+  const pad = hasFrame ? Math.round(width * 0.035) : Math.round(width * 0.015);
+  const headerH = hasFrame ? Math.round(Math.max(36, width * 0.036)) : 0;
+  const footerPad = settings.watermarkText ? Math.round(width * 0.032) : 0;
+  const winX = pad;
+  const winY = pad;
+  const winW = width - pad * 2;
+  const winH = height - pad * 2;
+  const artPad = hasFrame ? Math.round(width * 0.018) : 0;
+  const gutterW = (hasFrame && settings.lineNumbers) ? Math.round(width * 0.045) : 0;
+
+  const boxX = winX + artPad + gutterW;
+  const boxY = winY + headerH + artPad;
+  const boxW = winW - artPad * 2 - gutterW;
+  const boxH = winH - headerH - artPad * 2 - footerPad;
+
+  const fitMode = settings.fitMode || "contain";
+  const rect = getDrawRect(source, boxX, boxY, boxW, boxH, fitMode);
+
+  return {
+    hasFrame,
+    headerH,
+    winX,
+    winY,
+    winW,
+    winH,
+    artPad,
+    gutterW,
+    artX: rect.dx,
+    artY: rect.dy,
+    artW: rect.dw,
+    artH: rect.dh,
+    fitMode
+  };
 }
 
 export function computeAsciiGrid(source, settings, artWidth, artHeight) {
@@ -53,7 +110,8 @@ export function computeAsciiGrid(source, settings, artWidth, artHeight) {
   sampleCanvas.width = cols;
   sampleCanvas.height = rows;
   sampleCtx.clearRect(0, 0, cols, rows);
-  drawSourceCover(sampleCtx, source, 0, 0, cols, rows);
+  // Sample full fitted image (artWidth x artHeight already has exact aspect ratio in contain mode)
+  drawSourceFitted(sampleCtx, source, 0, 0, cols, rows, settings.fitMode === "cover" ? "cover" : "cover");
 
   const data = sampleCtx.getImageData(0, 0, cols, rows).data;
   const total = cols * rows;
@@ -119,7 +177,7 @@ export function computeAsciiGrid(source, settings, artWidth, artHeight) {
       const idx = rowBase + x;
       const off = idx * 4;
 
-      let l = (edgeLumas ? edgeLumas[idx] : lumas[idx]);
+      let l = edgeLumas ? edgeLumas[idx] : lumas[idx];
       l = (l - 128) * contrast + 128 + brightness;
       if (l < 0) l = 0;
       else if (l > 255) l = 255;
@@ -142,16 +200,7 @@ export function computeAsciiGrid(source, settings, artWidth, artHeight) {
     lines[y] = rowStr;
   }
 
-  return {
-    cols,
-    rows,
-    r: rArr,
-    g: gArr,
-    b: bArr,
-    lum: lumOut,
-    lines,
-    text: lines.join("\n")
-  };
+  return { cols, rows, r: rArr, g: gArr, b: bArr, lum: lumOut, lines, text: lines.join("\n") };
 }
 
 function cellColor(grid, idx, settings) {
@@ -160,27 +209,28 @@ function cellColor(grid, idx, settings) {
     const g = grid.g[idx];
     const b = grid.b[idx];
     if (settings.rampMode === "custom") {
-      const a = Math.max(0.22, grid.lum[idx] / 255);
-      return `rgba(${r},${g},${b},${a.toFixed(2)})`;
+      return `rgba(${r},${g},${b},${Math.max(0.22, grid.lum[idx] / 255).toFixed(2)})`;
     }
     return `rgb(${r},${g},${b})`;
   }
   if (settings.colorMode === "duotone") {
     const t = grid.lum[idx] / 255;
-    const r = (236 * (1 - t) + 34 * t) | 0;
-    const g = (72 * (1 - t) + 211 * t) | 0;
-    const b = (153 * (1 - t) + 238 * t) | 0;
-    return `rgb(${r},${g},${b})`;
+    return `rgb(${(236 * (1 - t) + 34 * t) | 0},${(72 * (1 - t) + 211 * t) | 0},${(153 * (1 - t) + 238 * t) | 0})`;
   }
   return settings.fgColor || "#e4e4e7";
 }
 
-function drawCharacters(ctx, grid, settings, layout, revealProgress) {
+function hash01(x, y) {
+  const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+  return n - Math.floor(n);
+}
+
+function drawCharacters(ctx, grid, settings, layout, animProgress, animStyle) {
   const { artX, artY, cellW, cellH, fontSize, gutterW, winX, artPad } = layout;
   const { cols, rows, lines } = grid;
   const totalChars = cols * rows;
-  const maxDrawIdx = Math.floor(totalChars * revealProgress);
   const isMono = settings.colorMode === "mono";
+  const isAnimating = animProgress < 1;
 
   ctx.font = `700 ${fontSize.toFixed(2)}px "JetBrains Mono", "Fira Code", Consolas, monospace`;
   ctx.textAlign = "left";
@@ -189,25 +239,33 @@ function drawCharacters(ctx, grid, settings, layout, revealProgress) {
   if (gutterW > 0) {
     ctx.fillStyle = "rgba(161, 161, 170, 0.35)";
     ctx.font = `500 ${Math.max(6, fontSize * 0.8).toFixed(1)}px Consolas, monospace`;
-    for (let y = 0; y < rows && y * cols < maxDrawIdx; y++) {
+    for (let y = 0; y < rows; y++) {
+      if (isAnimating && animStyle === "typing" && y * cols >= Math.floor(totalChars * animProgress)) break;
       ctx.fillText(String(y + 1).padStart(3, "0"), winX + artPad, artY + y * cellH);
     }
     ctx.font = `700 ${fontSize.toFixed(2)}px "JetBrains Mono", "Fira Code", Consolas, monospace`;
   }
 
-  if (isMono) {
+  // Fast row-batched path when not animating or in static typing
+  if (isMono && (!isAnimating || animStyle === "typing")) {
+    const maxDrawIdx = isAnimating ? Math.floor(totalChars * animProgress) : totalChars;
     ctx.fillStyle = settings.fgColor || "#e4e4e7";
     for (let y = 0; y < rows; y++) {
       const rowStart = y * cols;
       if (rowStart >= maxDrawIdx) break;
       const limit = Math.min(cols, maxDrawIdx - rowStart);
       const lineText = limit === cols ? lines[y] : lines[y].slice(0, limit);
-      if (lineText.trim()) {
-        ctx.fillText(lineText, artX, artY + y * cellH);
-      }
+      if (lineText.trim()) ctx.fillText(lineText, artX, artY + y * cellH);
     }
   } else {
+    const maxDrawIdx = (isAnimating && animStyle === "typing") ? Math.floor(totalChars * animProgress) : totalChars;
+    const cx = cols / 2;
+    const cy = rows / 2;
+    const maxDist = Math.hypot(cx, cy) || 1;
+    const scanY = animProgress * rows;
+    const tick = (Date.now() / 65) | 0;
     let lastColor = "";
+
     for (let y = 0; y < rows; y++) {
       const rowStart = y * cols;
       if (rowStart >= maxDrawIdx) break;
@@ -216,9 +274,43 @@ function drawCharacters(ctx, grid, settings, layout, revealProgress) {
       const line = lines[y];
 
       for (let x = 0; x < limit; x++) {
-        const ch = line[x];
+        let ch = line[x];
         if (ch === " ") continue;
-        const c = cellColor(grid, rowStart + x, settings);
+
+        let colorOverride = null;
+
+        if (isAnimating && animStyle !== "typing") {
+          if (animStyle === "matrixRain") {
+            const colDelay = hash01(x, 0) * 0.45;
+            const dropY = ((animProgress - colDelay) / 0.55) * (rows + 6);
+            if (y > dropY) continue;
+            if (y > dropY - 2.5) {
+              ch = DECODE_CHARS[(x + y + tick) % DECODE_CHARS.length];
+              colorOverride = "#ffffff";
+            } else if (y > dropY - 6 && isMono) {
+              colorOverride = "#4ade80";
+            }
+          } else if (animStyle === "decode") {
+            const lockThreshold = hash01(x, y) * 0.85;
+            if (animProgress < lockThreshold) {
+              ch = DECODE_CHARS[(x * 3 + y * 7 + tick) % DECODE_CHARS.length];
+              colorOverride = "rgba(16, 185, 129, 0.55)";
+            }
+          } else if (animStyle === "wave") {
+            const dist = Math.hypot(x - cx, y - cy) / maxDist;
+            if (dist > animProgress * 1.15) continue;
+            if (dist > animProgress * 1.15 - 0.08) {
+              colorOverride = "#38bdf8";
+            }
+          } else if (animStyle === "scanline") {
+            if (y > scanY) continue;
+            if (y > scanY - 2) {
+              colorOverride = "#22d3ee";
+            }
+          }
+        }
+
+        const c = colorOverride || cellColor(grid, rowStart + x, settings);
         if (c !== lastColor) {
           ctx.fillStyle = c;
           lastColor = c;
@@ -228,41 +320,27 @@ function drawCharacters(ctx, grid, settings, layout, revealProgress) {
     }
   }
 
-  if (revealProgress < 1 && maxDrawIdx < totalChars) {
-    const cy = Math.floor(maxDrawIdx / cols);
-    const cx = maxDrawIdx % cols;
-    if (((Date.now() / 220) | 0) % 2 === 0) {
+  if (isAnimating && animStyle === "typing") {
+    const maxDrawIdx = Math.floor(totalChars * animProgress);
+    if (maxDrawIdx < totalChars && ((Date.now() / 220) | 0) % 2 === 0) {
+      const cy = Math.floor(maxDrawIdx / cols);
+      const cx = maxDrawIdx % cols;
       ctx.fillStyle = settings.fgColor || "#10b981";
       ctx.fillRect(artX + cx * cellW, artY + cy * cellH, Math.max(3, cellW), Math.max(4, cellH));
     }
   }
-}
 
-export function getLayoutMetrics(width, height, settings) {
-  const hasFrame = Boolean(settings.windowFrame);
-  const pad = hasFrame ? Math.round(width * 0.035) : Math.round(width * 0.015);
-  const headerH = hasFrame ? Math.round(Math.max(36, width * 0.036)) : 0;
-  const footerPad = settings.watermarkText ? Math.round(width * 0.032) : 0;
-  const winX = pad;
-  const winY = pad;
-  const winW = width - pad * 2;
-  const winH = height - pad * 2;
-  const artPad = hasFrame ? Math.round(width * 0.018) : 0;
-  const gutterW = (hasFrame && settings.lineNumbers) ? Math.round(width * 0.045) : 0;
-  return {
-    hasFrame,
-    headerH,
-    winX,
-    winY,
-    winW,
-    winH,
-    artPad,
-    gutterW,
-    artX: winX + artPad + gutterW,
-    artY: winY + headerH + artPad,
-    artW: winW - artPad * 2 - gutterW,
-    artH: winH - headerH - artPad * 2 - footerPad
-  };
+  if (isAnimating && animStyle === "scanline") {
+    const lineY = artY + animProgress * layout.artH;
+    ctx.save();
+    ctx.strokeStyle = "#22d3ee";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(artX, lineY);
+    ctx.lineTo(artX + layout.artW, lineY);
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
 export function renderAsciiToCanvas(canvas, source, settings, options = {}) {
@@ -277,7 +355,7 @@ export function renderAsciiToCanvas(canvas, source, settings, options = {}) {
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, width, height);
 
-  const m = getLayoutMetrics(width, height, settings);
+  const m = getLayoutMetrics(width, height, settings, source);
 
   if (m.hasFrame) {
     ctx.save();
@@ -318,6 +396,7 @@ export function renderAsciiToCanvas(canvas, source, settings, options = {}) {
   const fontSize = Math.max(6, cellH * 1.05);
   const drawLayout = { ...m, cellW, cellH, fontSize };
   const reveal = options.revealProgress !== undefined ? options.revealProgress : 1;
+  const animStyle = options.animStyle || settings.animStyle || "typing";
 
   if (settings.glow) {
     if (glowCanvas.width !== width || glowCanvas.height !== height) {
@@ -325,7 +404,7 @@ export function renderAsciiToCanvas(canvas, source, settings, options = {}) {
       glowCanvas.height = height;
     }
     glowCtx.clearRect(0, 0, width, height);
-    drawCharacters(glowCtx, grid, settings, drawLayout, reveal);
+    drawCharacters(glowCtx, grid, settings, drawLayout, reveal, animStyle);
 
     ctx.save();
     ctx.filter = "blur(6px)";
@@ -334,7 +413,7 @@ export function renderAsciiToCanvas(canvas, source, settings, options = {}) {
     ctx.restore();
     ctx.drawImage(glowCanvas, 0, 0);
   } else {
-    drawCharacters(ctx, grid, settings, drawLayout, reveal);
+    drawCharacters(ctx, grid, settings, drawLayout, reveal, animStyle);
   }
 
   if (settings.watermarkText?.trim()) {
@@ -353,7 +432,7 @@ export function renderAsciiToCanvas(canvas, source, settings, options = {}) {
     ctx.beginPath();
     ctx.rect(0, 0, splitX, height);
     ctx.clip();
-    drawSourceCover(ctx, source, 0, 0, width, height);
+    drawSourceFitted(ctx, source, m.artX, m.artY, m.artW, m.artH, "cover");
     ctx.restore();
   }
 
@@ -362,10 +441,11 @@ export function renderAsciiToCanvas(canvas, source, settings, options = {}) {
 
 export function exportAsciiSvg(source, settings) {
   const { width, height } = getTargetCanvasSize(source, settings.aspectRatio);
-  const grid = computeAsciiGrid(source, settings, width, height);
+  const m = getLayoutMetrics(width, height, settings, source);
+  const grid = computeAsciiGrid(source, settings, m.artW, m.artH);
   const { cols, rows, lines } = grid;
-  const cellW = width / cols;
-  const cellH = height / rows;
+  const cellW = m.artW / cols;
+  const cellH = m.artH / rows;
   const fontSize = (cellH * 1.05).toFixed(2);
   const bg = settings.bgColor || "#070709";
   const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -377,12 +457,12 @@ export function exportAsciiSvg(source, settings) {
   ];
 
   for (let y = 0; y < rows; y++) {
-    const py = (y * cellH + cellH * 0.85).toFixed(2);
+    const py = (m.artY + y * cellH + cellH * 0.85).toFixed(2);
     const line = lines[y];
     for (let x = 0; x < cols; x++) {
       const ch = line[x];
       if (ch === " ") continue;
-      const px = (x * cellW).toFixed(2);
+      const px = (m.artX + x * cellW).toFixed(2);
       parts.push(`<text x="${px}" y="${py}" fill="${cellColor(grid, y * cols + x, settings)}">${esc(ch)}</text>`);
     }
   }
