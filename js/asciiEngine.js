@@ -135,7 +135,8 @@ export function computeAsciiGrid(source, settings, artWidth, artHeight) {
   sampleCanvas.width = cols;
   sampleCanvas.height = rows;
   sampleCtx.clearRect(0, 0, cols, rows);
-  drawSourceFitted(sampleCtx, source, 0, 0, cols, rows, "cover");
+  const sampleFit = settings.aspectRatio === "original" ? "contain" : (settings.fitMode || "contain");
+  drawSourceFitted(sampleCtx, source, 0, 0, cols, rows, sampleFit);
 
   const data = sampleCtx.getImageData(0, 0, cols, rows).data;
   const total = cols * rows;
