@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Trend Pic Maker</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-dots">
+        <span class="dot red"></span>
+        <span class="dot yellow"></span>
+        <span class="dot green"></span>
+      </div>
+      <h1>Trend Pic Maker</h1>
+    </div>
+
+    <div class="topbar-actions">
+      <input type="file" id="fileInput" accept="image/*,video/*" hidden />
+      <button id="btnUpload" class="btn btn-primary">+ Upload Photo / Video</button>
+      <button id="btnDemo" class="btn btn-secondary">Demo</button>
+      <button id="btnSplit" class="btn btn-secondary">Split</button>
+      <button id="btnReset" class="btn btn-ghost">Reset</button>
+      <div class="divider-v"></div>
+      <button id="btnCopyTxt" class="btn btn-secondary" title="Shortcut: C">Copy Text</button>
+      <button id="btnExportSvg" class="btn btn-secondary">Save SVG</button>
+      <button id="btnExportPng" class="btn btn-accent" title="Shortcut: S">Save PNG</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="stage-section">
+      <div id="stageWrap" class="stage-wrap">
+        <canvas id="previewCanvas"></canvas>
+
+        <div id="splitHandle" class="split-handle hidden" aria-hidden="true">
+          <div class="split-line"></div>
+          <div class="split-knob">⇄</div>
+        </div>
+
+        <div id="dropOverlay" class="drop-overlay">
+          <div class="drop-card">
+            <div class="drop-icon">&lt;/&gt;</div>
+            <h2>Drop a photo or video</h2>
+            <p>Converts any image or video into code &amp; symbol art.</p>
+            <div class="drop-buttons">
+              <button id="btnDropUpload" class="btn btn-primary">Choose File</button>
+              <button id="btnDropDemo" class="btn btn-secondary">Try Demo</button>
+            </div>
+            <span class="drop-hint">JPG, PNG, WEBP, MP4, WEBM, MOV — runs locally</span>
+          </div>
+        </div>
+      </div>
+
+      <video id="sourceVideo" muted playsinline loop crossorigin="anonymous" hidden></video>
+
+      <div id="videoBar" class="video-bar hidden">
+        <button id="btnPlayPause" class="btn btn-secondary btn-sm">▶ Play</button>
+        <input type="range" id="videoScrub" min="0" max="100" step="0.01" value="0" />
+        <span id="videoTime" class="mono-time">00:00 / 00:00</span>
+        <button id="btnGrabFrame" class="btn btn-accent btn-sm">Grab Frame Pic</button>
+      </div>
+
+      <div id="exportStatus" class="status-bar hidden"></div>
+    </section>
+
+    <aside class="controls-panel">
+      <div class="panel-group">
+        <div class="group-header">
+          <h3>Presets</h3>
+          <button id="btnSavePreset" class="btn-link">+ Save Mine</button>
+        </div>
+        <div id="presetGrid" class="preset-grid"></div>
+      </div>
+
+      <div class="panel-group">
+        <h3>Characters</h3>
+        <label class="field">
+          <span>Symbol Style</span>
+          <select id="rampMode">
+            <option value="standard">Classic (@%#*+=-:. )</option>
+            <option value="dense">Detailed (70-char)</option>
+            <option value="blocks">Blocks (█▓▒░ )</option>
+            <option value="braille">Braille (⣿⣷⣯⣟⡿⢿⣻⣽)</option>
+            <option value="binary">Binary (01 )</option>
+            <option value="custom">Custom Word / Name</option>
+          </select>
+        </label>
+
+        <label class="field hidden" id="customTextField">
+          <span>Custom Word</span>
+          <input type="text" id="customText" value="CODE ART " placeholder="Your name or text..." />
+        </label>
+
+        <label class="field">
+          <div class="field-row">
+            <span>Columns</span>
+            <span id="colsVal" class="val-badge">110</span>
+          </div>
+          <input type="range" id="colsSlider" min="40" max="220" step="2" value="110" />
+        </label>
+      </div>
+
+      <div class="panel-group">
+        <h3>Tuning</h3>
+        <div class="toggle-grid">
+          <label class="toggle"><input type="checkbox" id="chkEnhance" checked /><span>Auto Enhance</span></label>
+          <label class="toggle"><input type="checkbox" id="chkEdge" /><span>Edge Sketch</span></label>
+          <label class="toggle"><input type="checkbox" id="chkInvert" /><span>Invert</span></label>
+          <label class="toggle"><input type="checkbox" id="chkGlow" /><span>Glow</span></label>
+        </div>
+
+        <label class="field">
+          <div class="field-row">
+            <span>Contrast</span>
+            <span id="contrastVal" class="val-badge">1.20</span>
+          </div>
+          <input type="range" id="contrastSlider" min="0.5" max="2.5" step="0.05" value="1.20" />
+        </label>
+
+        <label class="field">
+          <div class="field-row">
+            <span>Brightness</span>
+            <span id="brightnessVal" class="val-badge">0</span>
+          </div>
+          <input type="range" id="brightnessSlider" min="-80" max="80" step="2" value="0" />
+        </label>
+
+        <label class="field">
+          <div class="field-row">
+            <span>Gamma</span>
+            <span id="gammaVal" class="val-badge">1.00</span>
+          </div>
+          <input type="range" id="gammaSlider" min="0.4" max="2.2" step="0.05" value="1.00" />
+        </label>
+      </div>
+
+      <div class="panel-group">
+        <h3>Frame &amp; Ratio</h3>
+        <label class="field">
+          <span>Aspect Ratio</span>
+          <select id="aspectRatio">
+            <option value="original">Original</option>
+            <option value="9:16">9:16 Reels / Story</option>
+            <option value="4:5">4:5 Portrait</option>
+            <option value="1:1">1:1 Square</option>
+          </select>
+        </label>
+
+        <div class="toggle-grid">
+          <label class="toggle"><input type="checkbox" id="chkWindowFrame" checked /><span>Window Frame</span></label>
+          <label class="toggle"><input type="checkbox" id="chkLineNumbers" /><span>Line Numbers</span></label>
+        </div>
+
+        <div class="two-col">
+          <label class="field">
+            <span>Tab Title</span>
+            <input type="text" id="frameTitle" value="portrait.py" />
+          </label>
+          <label class="field">
+            <span>Watermark</span>
+            <input type="text" id="watermarkText" placeholder="@handle" />
+          </label>
+        </div>
+
+        <div class="two-col">
+          <label class="field">
+            <span>Background</span>
+            <input type="color" id="bgColor" value="#070709" />
+          </label>
+          <label class="field">
+            <span>Text Color</span>
+            <input type="color" id="fgColor" value="#e4e4e7" />
+          </label>
+        </div>
+      </div>
+
+      <div class="panel-group">
+        <h3>Video Export</h3>
+        <div class="export-stack">
+          <button id="btnTypingReel" class="btn btn-primary btn-full">▶ Typing-Reveal (.webm)</button>
+          <button id="btnRecordVideo" class="btn btn-secondary btn-full" disabled>● Motion Video (.webm)</button>
+        </div>
+        <p class="hint-text">Keys: <code>Space</code> Play/Pause · <code>S</code> Save PNG · <code>C</code> Copy Text</p>
+      </div>
+    </aside>
+  </main>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
