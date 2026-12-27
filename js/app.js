@@ -518,16 +518,23 @@ ui.btnPreviewAnim.addEventListener("click", () => {
 
 ui.btnTypingReel.addEventListener("click", async () => {
   if (!currentSource || isBusyRecording) return setStatus("Load a photo or video first.");
+  if (cancelPreviewAnim) {
+    cancelPreviewAnim();
+    cancelPreviewAnim = null;
+    ui.btnPreviewAnim.textContent = "▶ Preview";
+  }
   isBusyRecording = true;
+  ui.btnPreviewAnim.disabled = true;
   ui.btnTypingReel.disabled = true;
   ui.btnRecordVideo.disabled = true;
   try {
     await recordTypingRevealReel(ui.previewCanvas, currentSource, settings, (s) => setStatus(s, 0));
-    setStatus("Typing-Reveal exported.");
+    setStatus("Animation exported.");
   } catch (err) {
     setStatus(err.message);
   } finally {
     isBusyRecording = false;
+    ui.btnPreviewAnim.disabled = false;
     ui.btnTypingReel.disabled = false;
     ui.btnRecordVideo.disabled = !isVideoMode;
     renderNow();

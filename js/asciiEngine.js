@@ -229,6 +229,7 @@ export function computeAsciiGrid(source, settings, artWidth, artHeight) {
 }
 
 function cellColor(grid, idx, settings) {
+  if (grid.colors) return grid.colors[idx];
   if (settings.colorMode === "truecolor") {
     const r = grid.r[idx];
     const g = grid.g[idx];
@@ -462,6 +463,16 @@ export function renderAsciiToCanvas(canvas, source, settings, options = {}) {
     ctx.restore();
   }
 
+  return grid;
+}
+
+export function precomputeGridColors(grid, settings) {
+  const total = grid.cols * grid.rows;
+  const colors = new Array(total);
+  for (let i = 0; i < total; i++) {
+    colors[i] = cellColor(grid, i, settings);
+  }
+  grid.colors = colors;
   return grid;
 }
 

@@ -1,7 +1,13 @@
-import { computeAsciiGrid, getLayoutMetrics, getTargetCanvasSize, renderAsciiToCanvas } from "./asciiEngine.js";
+import {
+  computeAsciiGrid,
+  getLayoutMetrics,
+  getTargetCanvasSize,
+  precomputeGridColors,
+  renderAsciiToCanvas
+} from "./asciiEngine.js";
 
 function pickMimeType() {
-  for (const type of ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"]) {
+  for (const type of ["video/webm;codecs=vp8", "video/webm;codecs=vp9", "video/webm"]) {
     if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(type)) {
       return type;
     }
@@ -20,10 +26,17 @@ function downloadBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 
+function stopStream(stream) {
+  if (!stream) return;
+  stream.getTracks().forEach((t) => {
+    try { t.stop(); } catch {}
+  });
+}
+
 export function previewAnimationOnCanvas(canvas, source, settings, onDone) {
   const { width, height } = getTargetCanvasSize(source, settings.aspectRatio, settings);
   const m = getLayoutMetrics(width, height, settings, source);
-  const cachedGrid = computeAsciiGrid(source, settings, m.artW, m.artH);
+  const cachedGrid = precomputeGridColors(computeAsciiGrid(source, settings, m.artW, m.artH), settings);
 
   const animDuration = Number(settings.animDuration) || 4500;
   const animMs = Math.max(1500, animDuration - 800);
@@ -60,52 +73,93 @@ export function recordTypingRevealReel(canvas, source, settings, onStatus) {
 
     const { width, height } = getTargetCanvasSize(source, settings.aspectRatio, settings);
     const m = getLayoutMetrics(width, height, settings, source);
-    const cachedGrid = computeAsciiGrid(source, settings, m.artW, m.artH);
+    const cachedGrid = precomputeGridColors(computeAsciiGrid(source, settings, m.artW, m.artH), settings);
     const animStyle = settings.animStyle || "typing";
 
     renderAsciiToCanvas(canvas, source, settings, { revealProgress: 0.01, animStyle, cachedGrid });
 
-    const stream = canvas.captureStream(30);
+    const stream = canvas.captureStream(24);
     const mimeType = pickMimeType();
     const recorder = mimeType
-      ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 6_000_000 })
+      ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 3_500_000 })
       : new MediaRecorder(stream);
 
     const chunks = [];
+    let settled = false;
+    let rafId = 0;
+
+    const cleanup = () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      stopStream(stream);
+    };
+
     recorder.ondataavailable = (e) => {
       if (e.data?.size > 0) chunks.push(e.data);
     };
 
     recorder.onstop = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (chunks.length === 0) {
+        return reject(new Error("Recorded video was empty."));
+      }
       downloadBlob(new Blob(chunks, { type: mimeType || "video/webm" }), `trend-${animStyle}-${Date.now()}.webm`);
       onStatus("Animation exported (.webm)!");
       resolve();
     };
 
-    recorder.onerror = (err) => reject(err);
+    recorder.onerror = (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err?.error || err || new Error("Recording failed."));
+    };
 
     const totalMs = Number(settings.animDuration) || 4500;
     const animMs = Math.max(1500, totalMs - 800);
     const start = performance.now();
 
-    recorder.start(100);
+    recorder.start(250);
     onStatus("Recording animation... (0%)");
 
     function step(now) {
+      if (settled) return;
       const elapsed = now - start;
       const progress = Math.min(1, elapsed / animMs);
       renderAsciiToCanvas(canvas, source, settings, { revealProgress: progress, animStyle, cachedGrid });
       onStatus(`Recording animation... (${Math.min(100, Math.round((elapsed / totalMs) * 100))}%)`);
 
       if (elapsed < totalMs) {
-        requestAnimationFrame(step);
+        rafId = requestAnimationFrame(step);
       } else {
         renderAsciiToCanvas(canvas, source, settings, { revealProgress: 1, animStyle, cachedGrid });
-        recorder.stop();
+        try {
+          if (recorder.state !== "inactive") recorder.stop();
+        } catch (err) {
+          if (!settled) {
+            settled = true;
+            cleanup();
+            reject(err);
+          }
+        }
+        setTimeout(() => {
+          if (!settled) {
+            settled = true;
+            cleanup();
+            if (chunks.length > 0) {
+              downloadBlob(new Blob(chunks, { type: mimeType || "video/webm" }), `trend-${animStyle}-${Date.now()}.webm`);
+              onStatus("Animation exported (.webm)!");
+              resolve();
+            } else {
+              reject(new Error("Export timed out."));
+            }
+          }
+        }, 2500);
       }
     }
 
-    requestAnimationFrame(step);
+    rafId = requestAnimationFrame(step);
   });
 }
 
@@ -123,30 +177,41 @@ export function recordLiveMotionVideo(canvas, videoEl, settings, onStatus) {
 
     renderAsciiToCanvas(canvas, videoEl, settings);
 
-    const stream = canvas.captureStream(30);
+    const stream = canvas.captureStream(24);
     const mimeType = pickMimeType();
     const recorder = mimeType
-      ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 6_500_000 })
+      ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 4_000_000 })
       : new MediaRecorder(stream);
 
     const chunks = [];
+    let settled = false;
+    let stopped = false;
+
+    const cleanup = () => {
+      videoEl.loop = wasLooping;
+      stopStream(stream);
+    };
+
     recorder.ondataavailable = (e) => {
       if (e.data?.size > 0) chunks.push(e.data);
     };
 
     recorder.onstop = () => {
-      videoEl.loop = wasLooping;
+      if (settled) return;
+      settled = true;
+      cleanup();
       downloadBlob(new Blob(chunks, { type: mimeType || "video/webm" }), `trend-ascii-video-${Date.now()}.webm`);
       onStatus("Motion Video exported (.webm)!");
       resolve();
     };
 
     recorder.onerror = (err) => {
-      videoEl.loop = wasLooping;
-      reject(err);
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err?.error || err || new Error("Recording failed."));
     };
 
-    let stopped = false;
     const finish = () => {
       if (stopped) return;
       stopped = true;
@@ -155,7 +220,7 @@ export function recordLiveMotionVideo(canvas, videoEl, settings, onStatus) {
     };
 
     function drawLoop() {
-      if (stopped) return;
+      if (stopped || settled) return;
       renderAsciiToCanvas(canvas, videoEl, settings);
       const pct = videoEl.duration ? Math.min(100, Math.round((videoEl.currentTime / videoEl.duration) * 100)) : 0;
       onStatus(`Recording Motion Video... (${pct}%)`);
@@ -164,10 +229,14 @@ export function recordLiveMotionVideo(canvas, videoEl, settings, onStatus) {
     }
 
     videoEl.onended = finish;
-    recorder.start(100);
+    recorder.start(250);
     videoEl.play().then(() => requestAnimationFrame(drawLoop)).catch((err) => {
       finish();
-      reject(err);
+      if (!settled) {
+        settled = true;
+        cleanup();
+        reject(err);
+      }
     });
   });
 }
