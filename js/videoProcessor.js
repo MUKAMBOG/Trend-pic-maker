@@ -21,7 +21,7 @@ function downloadBlob(blob, filename) {
 }
 
 export function previewAnimationOnCanvas(canvas, source, settings, onDone) {
-  const { width, height } = getTargetCanvasSize(source, settings.aspectRatio);
+  const { width, height } = getTargetCanvasSize(source, settings.aspectRatio, settings);
   const m = getLayoutMetrics(width, height, settings, source);
   const cachedGrid = computeAsciiGrid(source, settings, m.artW, m.artH);
 
@@ -58,7 +58,7 @@ export function recordTypingRevealReel(canvas, source, settings, onStatus) {
       return reject(new Error("MediaRecorder not supported in this browser."));
     }
 
-    const { width, height } = getTargetCanvasSize(source, settings.aspectRatio);
+    const { width, height } = getTargetCanvasSize(source, settings.aspectRatio, settings);
     const m = getLayoutMetrics(width, height, settings, source);
     const cachedGrid = computeAsciiGrid(source, settings, m.artW, m.artH);
     const animStyle = settings.animStyle || "typing";

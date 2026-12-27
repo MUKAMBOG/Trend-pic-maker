@@ -6,6 +6,16 @@ const glowCanvas = document.createElement("canvas");
 const glowCtx = glowCanvas.getContext("2d");
 
 const DECODE_CHARS = "@#$%&*+=?!01<>/\\[]{}";
+const MONO_FONT = `"JetBrains Mono", "Fira Code", Consolas, "Courier New", monospace`;
+
+let cachedCharWidthRatio = 0;
+function getMonoCharWidthRatio() {
+  if (cachedCharWidthRatio > 0) return cachedCharWidthRatio;
+  sampleCtx.font = `700 100px ${MONO_FONT}`;
+  cachedCharWidthRatio = sampleCtx.measureText("MMMMMMMMMM").width / 1000;
+  if (!cachedCharWidthRatio || cachedCharWidthRatio < 0.4) cachedCharWidthRatio = 0.6;
+  return cachedCharWidthRatio;
+}
 
 function getSourceDims(source) {
   if (!source) return { width: 1080, height: 1080 };
@@ -18,16 +28,28 @@ function getSourceDims(source) {
   };
 }
 
-export function getTargetCanvasSize(source, aspectRatio) {
+export function getTargetCanvasSize(source, aspectRatio, settings = {}) {
   const { width: sw, height: sh } = getSourceDims(source);
   if (aspectRatio === "9:16") return { width: 1080, height: 1920 };
   if (aspectRatio === "4:5") return { width: 1080, height: 1350 };
   if (aspectRatio === "1:1") return { width: 1080, height: 1080 };
 
-  const scale = 1280 / Math.max(sw, sh);
+  // Flexible frame: size canvas around the picture's exact aspect ratio + frame chrome
+  const maxArt = 1180;
+  const scale = maxArt / Math.max(sw, sh);
+  const artW = Math.max(360, Math.round(sw * scale));
+  const artH = Math.max(360, Math.round(sh * scale));
+
+  const hasFrame = settings.windowFrame !== false;
+  const pad = hasFrame ? Math.round(artW * 0.038) : Math.round(artW * 0.015);
+  const headerH = hasFrame ? Math.round(Math.max(38, artW * 0.038)) : 0;
+  const artPad = hasFrame ? Math.round(artW * 0.02) : 0;
+  const gutterW = (hasFrame && settings.lineNumbers) ? Math.round(artW * 0.048) : 0;
+  const footerPad = settings.watermarkText?.trim() ? Math.round(artW * 0.034) : 0;
+
   return {
-    width: Math.max(400, Math.round(sw * scale)),
-    height: Math.max(400, Math.round(sh * scale))
+    width: artW + (pad + artPad) * 2 + gutterW,
+    height: artH + (pad + artPad) * 2 + headerH + footerPad
   };
 }
 
@@ -48,7 +70,6 @@ function getDrawRect(source, destX, destY, destW, destH, fitMode) {
     return { sx, sy, sWidth, sHeight, dx: destX, dy: destY, dw: destW, dh: destH };
   }
 
-  // contain: fit entire source inside dest without cropping
   let dw = destW;
   let dh = destH;
   if (srcRatio > dstRatio) {
@@ -68,9 +89,9 @@ function drawSourceFitted(ctx, source, destX, destY, destW, destH, fitMode) {
 
 export function getLayoutMetrics(width, height, settings, source) {
   const hasFrame = Boolean(settings.windowFrame);
-  const pad = hasFrame ? Math.round(width * 0.035) : Math.round(width * 0.015);
-  const headerH = hasFrame ? Math.round(Math.max(36, width * 0.036)) : 0;
-  const footerPad = settings.watermarkText ? Math.round(width * 0.032) : 0;
+  const pad = hasFrame ? Math.round(width * 0.032) : Math.round(width * 0.015);
+  const headerH = hasFrame ? Math.round(Math.max(36, width * 0.035)) : 0;
+  const footerPad = settings.watermarkText?.trim() ? Math.round(width * 0.03) : 0;
   const winX = pad;
   const winY = pad;
   const winW = width - pad * 2;
@@ -80,10 +101,10 @@ export function getLayoutMetrics(width, height, settings, source) {
 
   const boxX = winX + artPad + gutterW;
   const boxY = winY + headerH + artPad;
-  const boxW = winW - artPad * 2 - gutterW;
-  const boxH = winH - headerH - artPad * 2 - footerPad;
+  const boxW = Math.max(100, winW - artPad * 2 - gutterW);
+  const boxH = Math.max(100, winH - headerH - artPad * 2 - footerPad);
 
-  const fitMode = settings.fitMode || "contain";
+  const fitMode = settings.aspectRatio === "original" ? "contain" : (settings.fitMode || "contain");
   const rect = getDrawRect(source, boxX, boxY, boxW, boxH, fitMode);
 
   return {
@@ -105,13 +126,16 @@ export function getLayoutMetrics(width, height, settings, source) {
 
 export function computeAsciiGrid(source, settings, artWidth, artHeight) {
   const cols = Math.max(24, Math.min(240, Number(settings.cols) || 110));
-  const rows = Math.max(12, Math.round(cols * (artHeight / artWidth) * 0.56));
+  const charRatio = getMonoCharWidthRatio();
+  const cellW = artWidth / cols;
+  const fontSize = cellW / charRatio;
+  const cellH = fontSize * 1.05;
+  const rows = Math.max(12, Math.floor(artHeight / cellH));
 
   sampleCanvas.width = cols;
   sampleCanvas.height = rows;
   sampleCtx.clearRect(0, 0, cols, rows);
-  // Sample full fitted image (artWidth x artHeight already has exact aspect ratio in contain mode)
-  drawSourceFitted(sampleCtx, source, 0, 0, cols, rows, settings.fitMode === "cover" ? "cover" : "cover");
+  drawSourceFitted(sampleCtx, source, 0, 0, cols, rows, "cover");
 
   const data = sampleCtx.getImageData(0, 0, cols, rows).data;
   const total = cols * rows;
@@ -200,7 +224,7 @@ export function computeAsciiGrid(source, settings, artWidth, artHeight) {
     lines[y] = rowStr;
   }
 
-  return { cols, rows, r: rArr, g: gArr, b: bArr, lum: lumOut, lines, text: lines.join("\n") };
+  return { cols, rows, cellW, cellH, fontSize, r: rArr, g: gArr, b: bArr, lum: lumOut, lines, text: lines.join("\n") };
 }
 
 function cellColor(grid, idx, settings) {
@@ -226,27 +250,32 @@ function hash01(x, y) {
 }
 
 function drawCharacters(ctx, grid, settings, layout, animProgress, animStyle) {
-  const { artX, artY, cellW, cellH, fontSize, gutterW, winX, artPad } = layout;
-  const { cols, rows, lines } = grid;
+  const { artX, artY, artW, artH, gutterW, winX, artPad } = layout;
+  const { cols, rows, cellW, cellH, fontSize, lines } = grid;
   const totalChars = cols * rows;
   const isMono = settings.colorMode === "mono";
   const isAnimating = animProgress < 1;
+  const offsetY = artY + Math.max(0, (artH - rows * cellH) / 2);
 
-  ctx.font = `700 ${fontSize.toFixed(2)}px "JetBrains Mono", "Fira Code", Consolas, monospace`;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(winX + artPad, artY - 2, artW + gutterW + 2, artH + 4);
+  ctx.clip();
+
+  ctx.font = `700 ${fontSize.toFixed(2)}px ${MONO_FONT}`;
   ctx.textAlign = "left";
   ctx.textBaseline = "top";
 
   if (gutterW > 0) {
     ctx.fillStyle = "rgba(161, 161, 170, 0.35)";
-    ctx.font = `500 ${Math.max(6, fontSize * 0.8).toFixed(1)}px Consolas, monospace`;
+    ctx.font = `500 ${Math.max(6, fontSize * 0.8).toFixed(1)}px ${MONO_FONT}`;
     for (let y = 0; y < rows; y++) {
       if (isAnimating && animStyle === "typing" && y * cols >= Math.floor(totalChars * animProgress)) break;
-      ctx.fillText(String(y + 1).padStart(3, "0"), winX + artPad, artY + y * cellH);
+      ctx.fillText(String(y + 1).padStart(3, "0"), winX + artPad, offsetY + y * cellH);
     }
-    ctx.font = `700 ${fontSize.toFixed(2)}px "JetBrains Mono", "Fira Code", Consolas, monospace`;
+    ctx.font = `700 ${fontSize.toFixed(2)}px ${MONO_FONT}`;
   }
 
-  // Fast row-batched path when not animating or in static typing
   if (isMono && (!isAnimating || animStyle === "typing")) {
     const maxDrawIdx = isAnimating ? Math.floor(totalChars * animProgress) : totalChars;
     ctx.fillStyle = settings.fgColor || "#e4e4e7";
@@ -255,7 +284,7 @@ function drawCharacters(ctx, grid, settings, layout, animProgress, animStyle) {
       if (rowStart >= maxDrawIdx) break;
       const limit = Math.min(cols, maxDrawIdx - rowStart);
       const lineText = limit === cols ? lines[y] : lines[y].slice(0, limit);
-      if (lineText.trim()) ctx.fillText(lineText, artX, artY + y * cellH);
+      if (lineText.trim()) ctx.fillText(lineText, artX, offsetY + y * cellH);
     }
   } else {
     const maxDrawIdx = (isAnimating && animStyle === "typing") ? Math.floor(totalChars * animProgress) : totalChars;
@@ -270,7 +299,7 @@ function drawCharacters(ctx, grid, settings, layout, animProgress, animStyle) {
       const rowStart = y * cols;
       if (rowStart >= maxDrawIdx) break;
       const limit = Math.min(cols, maxDrawIdx - rowStart);
-      const drawY = artY + y * cellH;
+      const drawY = offsetY + y * cellH;
       const line = lines[y];
 
       for (let x = 0; x < limit; x++) {
@@ -326,25 +355,25 @@ function drawCharacters(ctx, grid, settings, layout, animProgress, animStyle) {
       const cy = Math.floor(maxDrawIdx / cols);
       const cx = maxDrawIdx % cols;
       ctx.fillStyle = settings.fgColor || "#10b981";
-      ctx.fillRect(artX + cx * cellW, artY + cy * cellH, Math.max(3, cellW), Math.max(4, cellH));
+      ctx.fillRect(artX + cx * cellW, offsetY + cy * cellH, Math.max(3, cellW), Math.max(4, cellH));
     }
   }
 
   if (isAnimating && animStyle === "scanline") {
-    const lineY = artY + animProgress * layout.artH;
-    ctx.save();
+    const lineY = offsetY + animProgress * (rows * cellH);
     ctx.strokeStyle = "#22d3ee";
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(artX, lineY);
-    ctx.lineTo(artX + layout.artW, lineY);
+    ctx.lineTo(artX + artW, lineY);
     ctx.stroke();
-    ctx.restore();
   }
+
+  ctx.restore();
 }
 
 export function renderAsciiToCanvas(canvas, source, settings, options = {}) {
-  const { width, height } = getTargetCanvasSize(source, settings.aspectRatio);
+  const { width, height } = getTargetCanvasSize(source, settings.aspectRatio, settings);
   if (canvas.width !== width || canvas.height !== height) {
     canvas.width = width;
     canvas.height = height;
@@ -383,7 +412,7 @@ export function renderAsciiToCanvas(canvas, source, settings, options = {}) {
     });
 
     ctx.fillStyle = "rgba(244, 244, 245, 0.7)";
-    ctx.font = `600 ${Math.round(m.headerH * 0.38)}px "JetBrains Mono", Consolas, monospace`;
+    ctx.font = `600 ${Math.round(m.headerH * 0.38)}px ${MONO_FONT}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(settings.frameTitle || "portrait.py", m.winX + m.winW / 2, dotY);
@@ -391,10 +420,6 @@ export function renderAsciiToCanvas(canvas, source, settings, options = {}) {
   }
 
   const grid = options.cachedGrid || computeAsciiGrid(source, settings, m.artW, m.artH);
-  const cellW = m.artW / grid.cols;
-  const cellH = m.artH / grid.rows;
-  const fontSize = Math.max(6, cellH * 1.05);
-  const drawLayout = { ...m, cellW, cellH, fontSize };
   const reveal = options.revealProgress !== undefined ? options.revealProgress : 1;
   const animStyle = options.animStyle || settings.animStyle || "typing";
 
@@ -404,7 +429,7 @@ export function renderAsciiToCanvas(canvas, source, settings, options = {}) {
       glowCanvas.height = height;
     }
     glowCtx.clearRect(0, 0, width, height);
-    drawCharacters(glowCtx, grid, settings, drawLayout, reveal, animStyle);
+    drawCharacters(glowCtx, grid, settings, m, reveal, animStyle);
 
     ctx.save();
     ctx.filter = "blur(6px)";
@@ -413,13 +438,13 @@ export function renderAsciiToCanvas(canvas, source, settings, options = {}) {
     ctx.restore();
     ctx.drawImage(glowCanvas, 0, 0);
   } else {
-    drawCharacters(ctx, grid, settings, drawLayout, reveal, animStyle);
+    drawCharacters(ctx, grid, settings, m, reveal, animStyle);
   }
 
   if (settings.watermarkText?.trim()) {
     ctx.save();
     ctx.fillStyle = "rgba(244, 244, 245, 0.55)";
-    ctx.font = `600 ${Math.max(12, Math.round(width * 0.018))}px "JetBrains Mono", Consolas, monospace`;
+    ctx.font = `600 ${Math.max(12, Math.round(width * 0.018))}px ${MONO_FONT}`;
     ctx.textAlign = "right";
     ctx.textBaseline = "bottom";
     ctx.fillText(settings.watermarkText.trim(), m.winX + m.winW - m.artPad, m.winY + m.winH - Math.round(m.artPad * 0.6));
@@ -432,7 +457,7 @@ export function renderAsciiToCanvas(canvas, source, settings, options = {}) {
     ctx.beginPath();
     ctx.rect(0, 0, splitX, height);
     ctx.clip();
-    drawSourceFitted(ctx, source, m.artX, m.artY, m.artW, m.artH, "cover");
+    drawSourceFitted(ctx, source, m.artX, m.artY, m.artW, m.artH, m.fitMode);
     ctx.restore();
   }
 
@@ -440,24 +465,22 @@ export function renderAsciiToCanvas(canvas, source, settings, options = {}) {
 }
 
 export function exportAsciiSvg(source, settings) {
-  const { width, height } = getTargetCanvasSize(source, settings.aspectRatio);
+  const { width, height } = getTargetCanvasSize(source, settings.aspectRatio, settings);
   const m = getLayoutMetrics(width, height, settings, source);
   const grid = computeAsciiGrid(source, settings, m.artW, m.artH);
-  const { cols, rows, lines } = grid;
-  const cellW = m.artW / cols;
-  const cellH = m.artH / rows;
-  const fontSize = (cellH * 1.05).toFixed(2);
+  const { cols, rows, cellW, cellH, fontSize, lines } = grid;
+  const offsetY = m.artY + Math.max(0, (m.artH - rows * cellH) / 2);
   const bg = settings.bgColor || "#070709";
   const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
   const parts = [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">`,
     `<rect width="100%" height="100%" fill="${bg}"/>`,
-    `<g font-family="JetBrains Mono, Consolas, monospace" font-weight="700" font-size="${fontSize}">`
+    `<g font-family="JetBrains Mono, Consolas, monospace" font-weight="700" font-size="${fontSize.toFixed(2)}">`
   ];
 
   for (let y = 0; y < rows; y++) {
-    const py = (m.artY + y * cellH + cellH * 0.85).toFixed(2);
+    const py = (offsetY + y * cellH + cellH * 0.85).toFixed(2);
     const line = lines[y];
     for (let x = 0; x < cols; x++) {
       const ch = line[x];
