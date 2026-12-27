@@ -207,12 +207,20 @@
             </select>
           </label>
         </div>
+        <label class="field">
+          <span>Video Format</span>
+          <select id="videoFormat">
+            <option value="auto">Auto (MP4 / WebM)</option>
+            <option value="mp4">MP4 (.mp4)</option>
+            <option value="webm">WebM (.webm)</option>
+          </select>
+        </label>
         <div class="export-stack">
           <div class="two-col">
             <button id="btnPreviewAnim" class="btn btn-secondary">▶ Preview</button>
             <button id="btnTypingReel" class="btn btn-primary">Export Anim</button>
           </div>
-          <button id="btnRecordVideo" class="btn btn-secondary btn-full" disabled>● Motion Video (.webm)</button>
+          <button id="btnRecordVideo" class="btn btn-secondary btn-full" disabled>● Export Motion Video</button>
         </div>
         <p class="hint-text">Keys: <code>Space</code> Play/Pause · <code>S</code> Save PNG · <code>C</code> Copy Text</p>
       </div>

@@ -22,6 +22,7 @@ export const DEFAULT_SETTINGS = {
   fitMode: "contain",
   animStyle: "typing",
   animDuration: 4500,
+  videoFormat: "auto",
   windowFrame: true,
   lineNumbers: false,
   frameTitle: "portrait.py",

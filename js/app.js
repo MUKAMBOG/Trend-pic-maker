@@ -47,6 +47,7 @@ const ui = {
   fitMode: $("fitMode"),
   animStyle: $("animStyle"),
   animDuration: $("animDuration"),
+  videoFormat: $("videoFormat"),
   chkWindowFrame: $("chkWindowFrame"),
   chkLineNumbers: $("chkLineNumbers"),
   frameTitle: $("frameTitle"),
@@ -113,6 +114,7 @@ function syncControls() {
   ui.fitMode.value = settings.fitMode;
   ui.animStyle.value = settings.animStyle;
   ui.animDuration.value = String(settings.animDuration);
+  ui.videoFormat.value = settings.videoFormat;
   ui.chkWindowFrame.checked = settings.windowFrame;
   ui.chkLineNumbers.checked = settings.lineNumbers;
   ui.frameTitle.value = settings.frameTitle;
@@ -472,6 +474,7 @@ bind(ui.aspectRatio, "aspectRatio");
 bind(ui.fitMode, "fitMode");
 bind(ui.animStyle, "animStyle");
 bind(ui.animDuration, "animDuration", Number);
+bind(ui.videoFormat, "videoFormat");
 bind(ui.chkWindowFrame, "windowFrame");
 bind(ui.chkLineNumbers, "lineNumbers");
 bind(ui.frameTitle, "frameTitle");

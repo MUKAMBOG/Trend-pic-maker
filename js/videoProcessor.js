@@ -6,13 +6,34 @@ import {
   renderAsciiToCanvas
 } from "./asciiEngine.js";
 
-function pickMimeType() {
-  for (const type of ["video/webm;codecs=vp8", "video/webm;codecs=vp9", "video/webm"]) {
-    if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(type)) {
-      return type;
+function pickFormat(preferred = "auto") {
+  const mp4Types = [
+    "video/mp4;codecs=avc1.42E01E",
+    "video/mp4;codecs=h264",
+    "video/mp4"
+  ];
+  const webmTypes = [
+    "video/webm;codecs=vp8",
+    "video/webm;codecs=vp9",
+    "video/webm"
+  ];
+
+  const tryList = (list, ext) => {
+    for (const mimeType of list) {
+      if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(mimeType)) {
+        return { mimeType, ext };
+      }
     }
+    return null;
+  };
+
+  if (preferred === "mp4") {
+    return tryList(mp4Types, "mp4") || tryList(webmTypes, "webm") || { mimeType: "", ext: "webm" };
   }
-  return "";
+  if (preferred === "webm") {
+    return tryList(webmTypes, "webm") || tryList(mp4Types, "mp4") || { mimeType: "", ext: "webm" };
+  }
+  return tryList(mp4Types, "mp4") || tryList(webmTypes, "webm") || { mimeType: "", ext: "webm" };
 }
 
 function downloadBlob(blob, filename) {
@@ -79,7 +100,7 @@ export function recordTypingRevealReel(canvas, source, settings, onStatus) {
     renderAsciiToCanvas(canvas, source, settings, { revealProgress: 0.01, animStyle, cachedGrid });
 
     const stream = canvas.captureStream(24);
-    const mimeType = pickMimeType();
+    const { mimeType, ext } = pickFormat(settings.videoFormat);
     const recorder = mimeType
       ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 3_500_000 })
       : new MediaRecorder(stream);
@@ -104,8 +125,8 @@ export function recordTypingRevealReel(canvas, source, settings, onStatus) {
       if (chunks.length === 0) {
         return reject(new Error("Recorded video was empty."));
       }
-      downloadBlob(new Blob(chunks, { type: mimeType || "video/webm" }), `trend-${animStyle}-${Date.now()}.webm`);
-      onStatus("Animation exported (.webm)!");
+      downloadBlob(new Blob(chunks, { type: mimeType || `video/${ext}` }), `trend-${animStyle}-${Date.now()}.${ext}`);
+      onStatus(`Animation exported (.${ext})!`);
       resolve();
     };
 
@@ -148,8 +169,8 @@ export function recordTypingRevealReel(canvas, source, settings, onStatus) {
             settled = true;
             cleanup();
             if (chunks.length > 0) {
-              downloadBlob(new Blob(chunks, { type: mimeType || "video/webm" }), `trend-${animStyle}-${Date.now()}.webm`);
-              onStatus("Animation exported (.webm)!");
+              downloadBlob(new Blob(chunks, { type: mimeType || `video/${ext}` }), `trend-${animStyle}-${Date.now()}.${ext}`);
+              onStatus(`Animation exported (.${ext})!`);
               resolve();
             } else {
               reject(new Error("Export timed out."));
@@ -178,7 +199,7 @@ export function recordLiveMotionVideo(canvas, videoEl, settings, onStatus) {
     renderAsciiToCanvas(canvas, videoEl, settings);
 
     const stream = canvas.captureStream(24);
-    const mimeType = pickMimeType();
+    const { mimeType, ext } = pickFormat(settings.videoFormat);
     const recorder = mimeType
       ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 4_000_000 })
       : new MediaRecorder(stream);
@@ -200,8 +221,8 @@ export function recordLiveMotionVideo(canvas, videoEl, settings, onStatus) {
       if (settled) return;
       settled = true;
       cleanup();
-      downloadBlob(new Blob(chunks, { type: mimeType || "video/webm" }), `trend-ascii-video-${Date.now()}.webm`);
-      onStatus("Motion Video exported (.webm)!");
+      downloadBlob(new Blob(chunks, { type: mimeType || `video/${ext}` }), `trend-ascii-video-${Date.now()}.${ext}`);
+      onStatus(`Motion Video exported (.${ext})!`);
       resolve();
     };
 
