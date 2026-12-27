@@ -318,6 +318,7 @@ function loadDemo() {
   ui.btnRecordVideo.disabled = true;
   ui.dropOverlay.classList.add("hidden");
   currentSource = createDemoPortrait();
+  applyZoom(1);
   renderNow();
 }
 
@@ -340,6 +341,7 @@ function handleFile(file) {
       ui.videoScrub.value = 0;
       ui.videoTime.textContent = `00:00 / ${formatTime(ui.sourceVideo.duration)}`;
       ui.btnPlayPause.textContent = "▶ Play";
+      applyZoom(1);
       renderNow();
     };
   } else if (file.type.startsWith("image/")) {
@@ -353,6 +355,7 @@ function handleFile(file) {
     img.onload = () => {
       ui.dropOverlay.classList.add("hidden");
       currentSource = img;
+      applyZoom(1);
       renderNow();
     };
     img.src = activeObjectUrl;
@@ -573,7 +576,7 @@ ui.btnPreviewAnim.addEventListener("click", () => {
   });
 });
 
-ui.btnTypingReel.addEventListener("click", async () => {
+async function withExportLock(task) {
   if (!currentSource || isBusyRecording) return setStatus("Load a photo or video first.");
   if (cancelPreviewAnim) {
     cancelPreviewAnim();
@@ -585,8 +588,7 @@ ui.btnTypingReel.addEventListener("click", async () => {
   ui.btnTypingReel.disabled = true;
   ui.btnRecordVideo.disabled = true;
   try {
-    await recordTypingRevealReel(ui.previewCanvas, currentSource, settings, (s) => setStatus(s, 0));
-    setStatus("Animation exported.");
+    await task();
   } catch (err) {
     setStatus(err.message);
   } finally {
@@ -596,26 +598,23 @@ ui.btnTypingReel.addEventListener("click", async () => {
     ui.btnRecordVideo.disabled = !isVideoMode;
     renderNow();
   }
+}
+
+ui.btnTypingReel.addEventListener("click", () => {
+  withExportLock(async () => {
+    await recordTypingRevealReel(ui.previewCanvas, currentSource, settings, (s) => setStatus(s, 0));
+    setStatus("Animation exported.");
+  });
 });
 
-ui.btnRecordVideo.addEventListener("click", async () => {
-  if (!isVideoMode || isBusyRecording) return;
-  isBusyRecording = true;
+ui.btnRecordVideo.addEventListener("click", () => {
+  if (!isVideoMode) return;
   stopVideoLoop();
-  ui.btnTypingReel.disabled = true;
-  ui.btnRecordVideo.disabled = true;
-  try {
+  withExportLock(async () => {
     await recordLiveMotionVideo(ui.previewCanvas, ui.sourceVideo, settings, (s) => setStatus(s, 0));
-    setStatus("Motion video exported.");
-  } catch (err) {
-    setStatus(err.message);
-  } finally {
-    isBusyRecording = false;
-    ui.btnTypingReel.disabled = false;
-    ui.btnRecordVideo.disabled = false;
     ui.btnPlayPause.textContent = "▶ Play";
-    renderNow();
-  }
+    setStatus("Motion video exported.");
+  });
 });
 
 window.addEventListener("keydown", (e) => {
@@ -666,6 +665,5 @@ window.addEventListener("mousemove", (e) => {
   ui.previewCanvas.style.transform = `translate(${panX}px, ${panY}px) scale(${zoomLevel})`;
 });
 
-// Init
 renderPresets();
 syncControls();
